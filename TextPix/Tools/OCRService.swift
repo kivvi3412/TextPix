@@ -14,32 +14,51 @@ class OCRService {
     private let appState = AppState.shared
 
     func performOCR(on image: NSImage) async {
-        await MainActor.run {
-            appState.markdownText = "正在识别中..."
-            appState.isProcessing = true
-            appState.selectedTab = 0 // 切换到OCR结果标签页
+        appState.markdownText = "正在识别中..."
+        appState.isProcessing = true
+        appState.selectedTab = 0
+
+        defer {
+            appState.isProcessing = false
+        }
+
+        let config = GPTImageRequestManager.RequestConfig(
+            endpoint: appState.endpoint,
+            apiKey: appState.apiKey,
+            model: appState.model,
+            systemPrompt: appState.systemPrompt,
+            inferenceEnabled: appState.inferenceEnabled,
+            inferenceLevel: appState.inferenceLevel,
+            customInferenceLevel: appState.customInferenceLevel
+        )
+
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            let message = "无法读取截图图像数据"
+            appState.markdownText = "错误: \(message)"
+            NotificationManager.shared.sendOCRResult(success: false, errorMessage: message)
+            return
         }
 
         do {
-            // 使用 GPTImageRequestManager 发送请求
-            // 注意：GPTImageRequestManager 内部已经处理了 appState.isProcessing 和 appState.ocrText 的更新
-            // 这里我们只需要调用它，它会在完成或失败时更新 AppState
-            try await gptManager.requestCompletion(image: image, systemPrompt: appState.systemPrompt)
-            // 成功时，gptManager 内部会更新 appState.markdownText
+            let content = try await gptManager.requestCompletion(cgImage: cgImage, config: config)
+            try Task.checkCancellation()
+
+            appState.markdownText = content
             NotificationManager.shared.sendOCRResult(success: true)
-            
-            if (appState.autoCopy) {
-                // 自动复制到剪切板
+
+            if appState.autoCopy {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
-                pasteboard.setString(appState.markdownText, forType: .string)
+                pasteboard.setString(content, forType: .string)
             }
+        } catch is CancellationError {
+            return
         } catch {
-            // 失败时，gptManager 内部会更新 appState.markdownText 为错误信息
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return
+            }
+            appState.markdownText = "错误: \(error.localizedDescription)"
             NotificationManager.shared.sendOCRResult(success: false, errorMessage: error.localizedDescription)
-            // 确保即使出错也更新状态
-            appState.isProcessing = false
-            // 保留 gptManager 设置的错误信息
         }
     }
 }

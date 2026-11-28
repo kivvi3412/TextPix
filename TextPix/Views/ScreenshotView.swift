@@ -33,7 +33,7 @@ struct ScreenshotView: View {
             }
         }
         .padding()
-        .frame(minWidth: 400, minHeight: 300)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

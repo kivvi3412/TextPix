@@ -10,26 +10,50 @@ import SwiftUI
 @MainActor
 class ScreenshotManager: ObservableObject {
     private let appState = AppState.shared
-    private let ocrService = OCRService() // 添加 OCR 服务实例
+    private let ocrService = OCRService()
+    private var isCapturing = false
+    private var currentOCRTask: Task<Void, Never>?
 
     func captureWithSystemPicker() async {
+        guard !isCapturing else { return }
+        isCapturing = true
+        defer { isCapturing = false }
+
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-                     .appendingPathComponent(UUID().uuidString + ".png")
+            .appendingPathComponent(UUID().uuidString + ".png")
 
-        let task = Process()
-        task.launchPath = "/usr/sbin/screencapture"
-        task.arguments   = ["-i", "-x", tmp.path]   // -x 静默、-i 交互
-        task.launch()
-        task.waitUntilExit()
+        let capturedImage: NSImage? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                task.arguments = ["-i", "-x", tmp.path]
 
-        if FileManager.default.fileExists(atPath: tmp.path),
-           let img = NSImage(contentsOf: tmp) {
-            appState.screenshotImage = img
-            // 截图成功后，调用 OCR 服务
-            Task {
-                await ocrService.performOCR(on: img)
+                task.terminationHandler = { _ in
+                    defer { try? FileManager.default.removeItem(at: tmp) }
+                    guard FileManager.default.fileExists(atPath: tmp.path),
+                          let data = try? Data(contentsOf: tmp),
+                          let img = NSImage(data: data) else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: img)
+                }
+
+                do {
+                    try task.run()
+                } catch {
+                    try? FileManager.default.removeItem(at: tmp)
+                    continuation.resume(returning: nil)
+                }
             }
+        }
+
+        guard let img = capturedImage else { return }
+
+        appState.screenshotImage = img
+        currentOCRTask?.cancel()
+        currentOCRTask = Task {
+            await ocrService.performOCR(on: img)
         }
     }
 }
-

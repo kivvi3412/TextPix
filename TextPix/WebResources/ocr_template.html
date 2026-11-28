@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="katex.min.css">
+    <script src="katex.min.js"></script>
+    <script src="marked.min.js"></script>
+    <style>
+        :root {
+            --bg-color: transparent;
+            --text-color: #37352f;
+            --code-bg: #f7f6f3;
+            --border-color: rgba(55, 53, 47, 0.16);
+            --table-header-bg: rgba(55, 53, 47, 0.05);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --text-color: #f0f0f0;
+                --code-bg: #2c2c2c;
+                --border-color: rgba(255, 255, 255, 0.16);
+                --table-header-bg: rgba(255, 255, 255, 0.06);
+            }
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+            font-size: 15px;
+            line-height: 1.7;
+            overflow-wrap: break-word;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        #content {
+            padding: 16px 20px;
+        }
+
+        #content > :first-child {
+            margin-top: 0;
+        }
+
+        #content > :last-child {
+            margin-bottom: 0;
+        }
+
+        p {
+            margin: 0.6em 0;
+        }
+
+        pre {
+            background-color: var(--code-bg);
+            padding: 14px 16px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-size: 13.5px;
+            line-height: 1.5;
+            border: 1px solid var(--border-color);
+        }
+
+        code {
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+            background-color: rgba(135, 131, 120, 0.15);
+            padding: 0.15em 0.35em;
+            border-radius: 4px;
+            font-size: 85%;
+        }
+
+        pre code {
+            background-color: transparent;
+            padding: 0;
+            border-radius: 0;
+            font-size: 100%;
+        }
+
+        .math-block {
+            overflow-x: auto;
+            overflow-y: hidden;
+            padding: 0.4em 0;
+            margin: 0.8em 0;
+            scrollbar-width: thin;
+        }
+
+        .katex {
+            line-height: normal;
+        }
+
+        .katex-display {
+            margin: 0.2em 0;
+        }
+
+        blockquote {
+            border-left: 3px solid var(--border-color);
+            margin: 0.8em 0;
+            padding-left: 1em;
+            opacity: 0.85;
+        }
+
+        table {
+            border-collapse: collapse;
+            margin: 0.8em 0;
+            width: auto;
+            max-width: 100%;
+            overflow-x: auto;
+            display: block;
+        }
+
+        th, td {
+            border: 1px solid var(--border-color);
+            padding: 6px 12px;
+            text-align: left;
+        }
+
+        th {
+            background-color: var(--table-header-bg);
+            font-weight: 600;
+        }
+
+        img {
+            max-width: 100%;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="content"></div>
+    <script>
+        (function () {
+            function escapeHTML(str) {
+                return str
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#39;");
+            }
+
+            function renderKaTeX(tex, displayMode) {
+                try {
+                    return katex.renderToString(tex.trim(), {
+                        displayMode: displayMode,
+                        throwOnError: false,
+                        trust: true,
+                        strict: false
+                    });
+                } catch (err) {
+                    return "<code>" + escapeHTML(tex) + "</code>";
+                }
+            }
+
+            const blockMath = {
+                name: "blockMath",
+                level: "block",
+                start(src) {
+                    let offset = 0;
+                    let fenceChar = null;
+                    let fenceLen = 0;
+                    const lines = src.split("\n");
+                    for (let i = 0; i < lines.length; i++) {
+                        const line = lines[i];
+                        const trimmed = line.replace(/^[ \t]{0,3}/, "");
+                        if (fenceChar) {
+                            const closeMatch = trimmed.match(new RegExp("^" + fenceChar + "{" + fenceLen + ",}[ \\t]*\\r?$"));
+                            if (closeMatch) {
+                                fenceChar = null;
+                                fenceLen = 0;
+                            }
+                        } else {
+                            const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+                            if (openMatch) {
+                                fenceChar = openMatch[1][0];
+                                fenceLen = openMatch[1].length;
+                            } else if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+                                return offset + (line.length - trimmed.length);
+                            }
+                        }
+                        offset += line.length + 1;
+                    }
+                    return -1;
+                },
+                tokenizer(src) {
+                    const match = src.match(/^[ \t]{0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])(?:[ \t]*(?:\r?\n|$))/);
+                    if (!match) return undefined;
+                    const text = match[1] !== undefined ? match[1] : match[2];
+                    if (!text || !text.trim()) return undefined;
+                    return {
+                        type: "blockMath",
+                        raw: match[0],
+                        text: text
+                    };
+                },
+                renderer(token) {
+                    return '<div class="math-block">' + renderKaTeX(token.text, true) + "</div>\n";
+                }
+            };
+
+            const inlineDisplayMath = {
+                name: "inlineDisplayMath",
+                level: "inline",
+                start(src) {
+                    for (let i = 0; i < src.length; i++) {
+                        if (src[i] === "`") {
+                            let ticks = 1;
+                            while (src[i + ticks] === "`") ticks++;
+                            const closeIdx = src.indexOf("`".repeat(ticks), i + ticks);
+                            if (closeIdx !== -1) {
+                                i = closeIdx + ticks - 1;
+                                continue;
+                            }
+                        }
+                        if ((src[i] === "$" && src[i + 1] === "$") || (src[i] === "\\" && src[i + 1] === "[")) {
+                            return i;
+                        }
+                    }
+                    return -1;
+                },
+                tokenizer(src) {
+                    const match = src.match(/^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])/);
+                    if (!match) return undefined;
+                    const text = match[1] !== undefined ? match[1] : match[2];
+                    if (!text || !text.trim()) return undefined;
+                    return {
+                        type: "inlineDisplayMath",
+                        raw: match[0],
+                        text: text
+                    };
+                },
+                renderer(token) {
+                    return '<div class="math-block">' + renderKaTeX(token.text, true) + "</div>";
+                }
+            };
+
+            const inlineMath = {
+                name: "inlineMath",
+                level: "inline",
+                start(src) {
+                    for (let i = 0; i < src.length; i++) {
+                        const ch = src[i];
+                        if (ch === "`") {
+                            let ticks = 1;
+                            while (src[i + ticks] === "`") ticks++;
+                            const closeIdx = src.indexOf("`".repeat(ticks), i + ticks);
+                            if (closeIdx !== -1) {
+                                i = closeIdx + ticks - 1;
+                                continue;
+                            }
+                        }
+                        if (ch === "\\") {
+                            if (src[i + 1] === "(") {
+                                return i;
+                            }
+                            i++;
+                            continue;
+                        }
+                        if (ch === "$") {
+                            if (src[i + 1] === "$") {
+                                i++;
+                                continue;
+                            }
+                            return i;
+                        }
+                    }
+                    return -1;
+                },
+                tokenizer(src) {
+                    let match = src.match(/^\\\(([\s\S]+?)\\\)/);
+                    if (match) {
+                        const tex = match[1];
+                        if (!tex.trim() || tex.includes("\n\n")) return undefined;
+                        return {
+                            type: "inlineMath",
+                            raw: match[0],
+                            text: tex
+                        };
+                    }
+                    match = src.match(/^\$((?:\\[\s\S]|[^$\\])+?)\$(?!\$)/);
+                    if (match) {
+                        const tex = match[1];
+                        if (!tex.trim() || tex.includes("\n\n")) return undefined;
+                        return {
+                            type: "inlineMath",
+                            raw: match[0],
+                            text: tex
+                        };
+                    }
+                    return undefined;
+                },
+                renderer(token) {
+                    return renderKaTeX(token.text, false);
+                }
+            };
+
+            marked.use({
+                gfm: true,
+                breaks: true,
+                extensions: [blockMath, inlineDisplayMath, inlineMath]
+            });
+
+            function b64DecodeUnicode(str) {
+                const binary = atob(str);
+                const bytes = Uint8Array.from(binary, function (c) {
+                    return c.charCodeAt(0);
+                });
+                return new TextDecoder("utf-8").decode(bytes);
+            }
+
+            window.updateContent = function (base64Markdown) {
+                if (!base64Markdown) {
+                    document.getElementById("content").innerHTML = "";
+                    return;
+                }
+                let rawMarkdown = "";
+                try {
+                    rawMarkdown = b64DecodeUnicode(base64Markdown);
+                } catch (e) {
+                    console.error("Decode failed", e);
+                    return;
+                }
+                document.getElementById("content").innerHTML = marked.parse(rawMarkdown);
+            };
+        })();
+    </script>
+</body>
+</html>

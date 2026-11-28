@@ -11,11 +11,11 @@ import UserNotifications
 
 @main
 struct TextPixApp: App {
-    @StateObject private var appState = AppState.shared
     private let screenshotManager = ScreenshotManager()
     private let keyboardManager: KeyboardManager
     
     init() {
+        _ = AppState.shared
         keyboardManager = KeyboardManager(screenshotManager: screenshotManager)
         _ = NotificationManager.shared
     }
@@ -23,7 +23,7 @@ struct TextPixApp: App {
     var body: some Scene {
         MenuBarExtra("TextPix", systemImage: "text.viewfinder") {
             MainTabView()
-                .frame(minWidth: 600, minHeight: 450)
+                .frame(width: 640, height: 520)
         }
         .menuBarExtraStyle(.window)
     }

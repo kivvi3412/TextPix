@@ -109,7 +109,7 @@ struct SettingsView: View {
             }
             .padding()
         }
-        .frame(minWidth: 500, minHeight: 400)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
